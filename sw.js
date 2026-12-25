@@ -1,7 +1,7 @@
-/* VIN GO service worker — app shell works offline after first visit. Network-first so updates land at once. */
-var CACHE = 'vingo-shell-v2';
+/* VIN GO service worker - app shell works offline after first visit. Network-first so updates land at once. */
+var CACHE = 'vingo-shell-v6';
 var ASSETS = [
-  './', './index.html', './styles.css', './app.js', './i18n.js', './mqtt-lite.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './v3.css', './i18n.js', './mqtt-lite.js', './boot.js', './app-v3.b64.1', './app-v3.b64.2', './app-v3.b64.3', './i18n-v3.b64', './app.js', './manifest.webmanifest',
   './icons/icon-192.webp', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './icons/wordmark.png', './icons/favicon-32.png', './og-cover.jpg'
 ];
