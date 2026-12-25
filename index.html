@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08080f">
+<title>VIN GO</title>
+<meta name="description" content="VIN GO — व्हिडिओ एडिटर आणि क्लायंट एकाच ठिकाणी. काम पोस्ट करा, एडिटरशी थेट चॅट करा — मराठी, हिंदी, English.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VIN GO">
+<meta name="application-name" content="VIN GO">
+
+<!-- share preview -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VIN GO">
+<meta property="og:title" content="VIN GO">
+<meta property="og:description" content="एडिटर आणि क्लायंट एकाच ठिकाणी. काम पोस्ट करा, एडिटरशी थेट चॅट करा.">
+<meta property="og:url" content="https://usagaminghubcom-oss.github.io/vin-go-connect/">
+<meta property="og:image" content="https://usagaminghubcom-oss.github.io/vin-go-connect/og-cover.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="VIN GO">
+<meta name="twitter:description" content="एडिटर आणि क्लायंट एकाच ठिकाणी. काम पोस्ट करा, एडिटरशी थेट चॅट करा.">
+<meta name="twitter:image" content="https://usagaminghubcom-oss.github.io/vin-go-connect/og-cover.jpg">
+
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+<link rel="icon" type="image/webp" sizes="192x192" href="icons/icon-192.webp">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!-- shared svg gradients -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2e6bf2"/><stop offset=".45" stop-color="#a341e8"/><stop offset=".75" stop-color="#ec4899"/><stop offset="1" stop-color="#f97316"/>
+    </linearGradient>
+    <linearGradient id="navgrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b8df8"/><stop offset=".5" stop-color="#c084fc"/><stop offset="1" stop-color="#fb923c"/>
+    </linearGradient>
+  </defs>
+</svg>
+<div id="bgfx" aria-hidden="true"></div>
+<div id="app"></div>
+<div id="sheetRoot"></div>
+<div id="toastRoot" aria-live="polite"></div>
+<input type="file" id="fileInput" accept="video/*,image/*" hidden>
+<noscript><p style="color:#fff;padding:24px">JavaScript चालू करा. / Please enable JavaScript.</p></noscript>
+<script src="i18n.js"></script>
+<script src="mqtt-lite.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

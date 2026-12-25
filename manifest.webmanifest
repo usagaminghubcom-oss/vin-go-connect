@@ -1,0 +1,17 @@
+{
+  "name": "VIN GO",
+  "short_name": "VIN GO",
+  "description": "व्हिडिओ एडिटर आणि क्लायंट एकाच ठिकाणी — काम पोस्ट करा, एडिटरशी थेट चॅट करा.",
+  "lang": "mr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#08080f",
+  "theme_color": "#08080f",
+  "icons": [
+    { "src": "icons/icon-192.webp", "sizes": "192x192", "type": "image/webp", "purpose": "any" },
+    { "src": "icons/icon-512.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any" },
+    { "src": "icons/icon-512.webp", "sizes": "512x512", "type": "image/webp", "purpose": "maskable" }
+  ]
+}
