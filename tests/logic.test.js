@@ -80,6 +80,25 @@ ok('all i18n keys in mr/hi/en', missing.length === 0, missing.join(', '));
 let missSkill = EM.SKILLS.filter(id => !EM.STR['skill.' + id]);
 ok('skill labels', missSkill.length === 0, missSkill.join(','));
 
+// verified ticks: editor needs full profile + work; client needs name + city
+ok('editor not verified empty', EM.verifiedKind({ name: 'R', role: 'editor' }) === '');
+ok('editor needs media', EM.verifiedKind({ name: 'R', role: 'editor', city: 'Washim', skills: ['video'], rate: '500' }) === '');
+ok('editor verified', EM.verifiedKind({ name: 'R', role: 'editor', city: 'Washim', skills: ['video'], rate: '500', media: [{ id: 'a', kind: 'video' }] }) === 'editor');
+ok('client needs city', EM.verifiedKind({ name: 'R', role: 'client' }) === '');
+ok('client verified', EM.verifiedKind({ name: 'R', role: 'client', city: 'Washim' }) === 'client');
+ok('no name no tick', EM.verifiedKind({ name: '', role: 'client', city: 'Washim' }) === '');
+
+// avatar: only https links go to other phones
+ok('https avatar kept', EM.sanitizeProfile({ name: 'R', role: 'client', city: 'W', avatar: 'https://files.catbox.moe/x.jpg' }, 'u').avatar === 'https://files.catbox.moe/x.jpg');
+ok('local avatar hidden', EM.sanitizeProfile({ name: 'R', role: 'client', city: 'W', avatar: 'blob:local', localAvatar: true }, 'u').avatar === '');
+ok('profile tick flag', EM.sanitizeProfile({ name: 'R', role: 'editor', city: 'W', skills: ['video'], rate: '300', media: [{ id: 'm', kind: 'video', url: 'https://x/v.mp4' }] }, 'u').v === 'editor');
+
+// chat video message: local video is not published with a local id
+const outLocal = EM.sanitizeOutMsg({ mid: 'm1', from: 'a', to: 'b', name: 'A', text: '', ts: 1, media: { kind: 'video', localId: 'md1', title: 'x.mp4' } });
+ok('local video marked local', outLocal.media.local === true && outLocal.media.localId === undefined);
+const outRemote = EM.sanitizeOutMsg({ mid: 'm2', from: 'a', to: 'b', name: 'A', text: '', ts: 1, media: { kind: 'video', url: 'https://files.catbox.moe/x.mp4', title: 'x.mp4' } });
+ok('remote video url kept', outRemote.media.url === 'https://files.catbox.moe/x.mp4' && !outRemote.media.local);
+
 // brokers are secure websockets
 ok('brokers wss', EM.CFG.brokers.every(u => u.startsWith('wss://')));
 ok('namespace set', /^[a-z0-9/]+$/.test(EM.CFG.ns), EM.CFG.ns);
