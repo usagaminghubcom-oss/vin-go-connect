@@ -2,7 +2,7 @@
 var CACHE = 'vingo-shell-v1';
 var ASSETS = [
   './', './index.html', './styles.css', './app.js', './i18n.js', './mqtt-lite.js', './manifest.webmanifest',
-  './icons/icon-192.webp', './icons/icon-512.webp', './icons/apple-touch-icon.png',
+  './icons/icon-192.webp', './icons/apple-touch-icon.png',
   './icons/wordmark.png', './icons/favicon-32.png', './og-cover.jpg'
 ];
 

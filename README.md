@@ -14,7 +14,7 @@ Made by Rohan Thakare.
 - **Chat list + chat room**: real-time 1-to-1 chat between two users; unread badge, online dot, quick starter lines, suggested message when opening a chat from a job post.
 - **Profile**: name, city, role, skills (10 chips, incl. Cameraman), rate (₹ per video/reel/day), bio, and a portfolio of videos — add by YouTube/Instagram/video URL, or upload a video from the phone (up to 60 MB). Shareable profile link. Settings: language, ID, "how this app works", clear local data.
 - **Languages**: मराठी (default), हिंदी, English — switch from the top bar.
-- **Brand**: the VIN GO icon and wordmark in the header, favicon, app icon (PWA manifest, 192/512 + apple-touch), and the share preview (og-cover.jpg, 1200×630). No tagline line under the logo.
+- **Brand**: the VIN GO icon and wordmark in the header, favicon, app icon (PWA manifest + apple-touch), and the share preview (og-cover.jpg, 600×315). No tagline line under the logo.
 
 ## How the sync works (no server)
 
@@ -51,7 +51,7 @@ Static files on GitHub Pages cannot talk to each other on their own, so the app 
 - `mqtt-lite.js` — tiny built-in MQTT 3.1.1 over WebSocket client (no dependency)
 - `sw.js` — service worker (offline shell)
 - `manifest.webmanifest` — PWA manifest
-- `icons/` — app icon (192/512 webp, apple-touch png, favicons) and wordmark cut from the Rohan's VIN GO logo
+- `icons/` — app icon (192 webp, apple-touch png, favicons) and wordmark cut from Rohan's VIN GO logo
 - `og-cover.jpg` — share preview (icon + wordmark on dark gradient)
 - `tests/logic.test.js` — Node unit tests (`node tests/logic.test.js`)
 
