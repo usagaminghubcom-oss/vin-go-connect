@@ -70,7 +70,7 @@
       buf = buf.length ? cat(buf, chunk) : chunk;
       for (;;) {
         if (buf.length < 2) return;
-        var type = buf[0] >> 4;
+        var type = buf[0] >> 4, flags = buf[0] & 15;
         var mult = 1, len = 0, i = 1, b;
         do {
           if (i >= buf.length) return;
@@ -82,7 +82,7 @@
         if (buf.length < i + len) return;
         var body = buf.subarray(i, i + len);
         buf = buf.subarray(i + len).slice();
-        onPacket({ type: type, flags: 0, body: body });
+        onPacket({ type: type, flags: flags, body: body });
       }
     };
   }
