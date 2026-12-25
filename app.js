@@ -23,7 +23,8 @@
     tmpfiles: 'https://tmpfiles.org/api/v1/upload',
     maxUploadMB: 60,
     maxAvatarMB: 10,
-    maxMedia: 12
+    maxMedia: 12,
+    roleLockMs: 5 * 86400000
   };
   var LS = {
     prefs: 'vingo_prefs_v1',
@@ -117,18 +118,29 @@
       city: String(p.city || '').slice(0, 40),
       skills: p.role === 'editor' ? (p.skills || []).slice(0, 10) : [],
       rate: String(p.rate || '').slice(0, 7), rateUnit: p.rateUnit || 'video', bio: (p.bio || '').slice(0, 300),
-      media: publicMedia(p.media), avatar: isHttpsUrl(p.avatar) ? p.avatar : '', updatedAt: Date.now()
+      media: publicMedia(p.media), avatar: isHttpsUrl(p.avatar) ? p.avatar : '',
+      done: (p.done || []).slice(0, 50).map(function (d) {
+        return { id: String(d.id || ''), work: String(d.work || '').slice(0, 120), amount: Number(d.amount) || 0, ts: Number(d.ts) || 0 };
+      }).filter(function (d) { return d.work && d.ts; }),
+      updatedAt: Date.now()
     };
     out.v = verifiedKind(out);
     return out;
   }
   function sanitizeOutMsg(m) {
     var out = { mid: m.mid, from: m.from, to: m.to, name: m.name || '', text: m.text || '', ts: m.ts };
-    if (m.media && m.media.kind === 'video') {
-      out.media = { kind: 'video', title: String(m.media.title || '').slice(0, 60), url: m.media.url || '' };
+    if (m.media && (m.media.kind === 'video' || m.media.kind === 'image')) {
+      out.media = { kind: m.media.kind, title: String(m.media.title || '').slice(0, 60), url: m.media.url || '' };
       if (!m.media.url) out.media.local = true; // stays on the sender's phone only
     }
     return out;
+  }
+  // Role change lock: once every 5 days
+  function roleLockInfo(changedAt, now) {
+    changedAt = Number(changedAt) || 0;
+    now = now || Date.now();
+    var next = changedAt ? changedAt + CFG.roleLockMs : 0;
+    return { locked: next > now, nextAt: next };
   }
   function fmtDurMin(ts, now) {
     var d = Math.max(0, (now || Date.now()) - ts), m = 60000, h = 3600000, day = 86400000;
@@ -149,6 +161,21 @@
     if (same) return fmtClock(ts);
     return two(d.getDate()) + '/' + two(d.getMonth() + 1) + ' ' + fmtClock(ts);
   }
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    return two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + fmtClock(ts);
+  }
+  function dayKey(ts) {
+    var d = new Date(ts);
+    return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+  }
+  function dayLabel(ts) {
+    var d = new Date(ts), n = new Date();
+    if (dayKey(ts) === dayKey(n.getTime())) return t('chat.today');
+    var y = new Date(n.getTime() - 86400000);
+    if (dayKey(ts) === dayKey(y.getTime())) return t('chat.yesterday');
+    return two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear();
+  }
 
   // ---------------------------------------------------------------------------
   // i18n
@@ -162,7 +189,7 @@
   // ---------------------------------------------------------------------------
   var S = {
     uid: '', lang: 'mr', me: null, gateDone: false, dirty: false,
-    avatarBusy: false, chatBusyCid: '',
+    avatarBusy: false, chatBusyCid: '', chatBusyKind: '', roleChangedAt: 0,
     profiles: {}, posts: {}, chats: {}, presence: {}, read: {},
     drafts: {}, view: { name: 'home' }, exploreTab: 'editors',
     sheet: null, uploading: false,
@@ -197,7 +224,7 @@
   var savePrefsT = null;
   function savePrefsSoon() { clearTimeout(savePrefsT); savePrefsT = setTimeout(savePrefs, 300); }
   function savePrefs() {
-    lsSet(LS.prefs, { uid: S.uid, lang: S.lang, me: S.me, read: S.read, brokerIdx: S.brokerIdx, gateDone: S.gateDone });
+    lsSet(LS.prefs, { uid: S.uid, lang: S.lang, me: S.me, read: S.read, brokerIdx: S.brokerIdx, gateDone: S.gateDone, roleChangedAt: S.roleChangedAt });
   }
   var saveCacheT = null;
   function saveCacheSoon() { clearTimeout(saveCacheT); saveCacheT = setTimeout(saveCache, 400); }
@@ -215,7 +242,7 @@
         ids.sort(function (a, b) { return (ms[a].ts || 0) - (ms[b].ts || 0); });
         ids.slice(0, ids.length - 400).forEach(function (id) { delete ms[id]; });
       }
-      chatsOut[cid] = { otherUid: c.otherUid, messages: ms };
+      chatsOut[cid] = { otherUid: c.otherUid, messages: ms, peerRead: c.peerRead || 0 };
     });
     lsSet(LS.cache, { profiles: S.profiles, posts: S.posts, chats: chatsOut, presence: S.presence });
   }
@@ -319,7 +346,8 @@
               CFG.ns + '/profile/+',
               CFG.ns + '/presence/+',
               CFG.ns + '/dm/' + S.uid + '/+/+',
-              CFG.ns + '/dm/+/' + S.uid + '/+'
+              CFG.ns + '/dm/+/' + S.uid + '/+',
+              CFG.ns + '/read/' + S.uid + '/+'
             ]);
           } catch (e) {}
           flushOutbox();
@@ -380,17 +408,31 @@
       Object.keys(ms).forEach(function (mid) { if (ms[mid].from === S.uid) mine.push(ms[mid]); });
     });
     mine.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
-    mine.slice(0, 30).forEach(function (m) {
+    mine.slice(0, 40).forEach(function (m) {
       var o = sanitizeOutMsg(m);
       pub('dm/' + o.to + '/' + o.from + '/' + o.mid, o);
+    });
+    Object.keys(S.chats).forEach(function (cid) {
+      var c = S.chats[cid];
+      if (c && c.otherUid && S.read[cid]) pub('read/' + c.otherUid + '/' + S.uid, { ts: S.read[cid] });
     });
   }
 
   function ensureChat(cid, otherUid) {
-    if (!S.chats[cid]) S.chats[cid] = { otherUid: '', messages: {} };
+    if (!S.chats[cid]) S.chats[cid] = { otherUid: '', messages: {}, peerRead: 0 };
     if (!S.chats[cid].messages) S.chats[cid].messages = {};
+    if (!S.chats[cid].peerRead) S.chats[cid].peerRead = 0;
     if (otherUid) S.chats[cid].otherUid = otherUid;
     return S.chats[cid];
+  }
+  function markRead(cid) {
+    var c = S.chats[cid];
+    if (!c || !c.otherUid) return;
+    var now = Date.now();
+    if ((S.read[cid] || 0) >= now - 500) return;
+    S.read[cid] = now;
+    pub('read/' + c.otherUid + '/' + S.uid, { ts: now });
+    savePrefsSoon();
   }
   function ensureChatFromCid(cid) {
     if (S.chats[cid] && S.chats[cid].otherUid) return S.chats[cid];
@@ -433,6 +475,13 @@
         if (!obj) { if (S.profiles[uid]) { delete S.profiles[uid]; dirty = true; } }
         else if (obj.uid === uid || !obj.uid) { obj.uid = uid; S.profiles[uid] = obj; dirty = true; }
       }
+    } else if (parts[0] === 'read' && parts.length === 3) {
+      if (parts[1] !== S.uid) return;
+      var reader = parts[2];
+      if (!obj || !obj.ts) return;
+      var rcid = chatIdFor(S.uid, reader);
+      var rc = ensureChat(rcid, reader);
+      if ((obj.ts || 0) > (rc.peerRead || 0)) { rc.peerRead = obj.ts; dirty = true; }
     } else if (parts[0] === 'presence' && parts.length === 2) {
       if (obj && obj.ts) {
         S.presence[parts[1]] = obj.ts;
@@ -448,8 +497,11 @@
       if (!c.messages[mid]) {
         c.messages[mid] = obj;
         if (S.view.name === 'chat' && S.view.cid === cid && from !== S.uid) {
-          S.read[cid] = Date.now(); savePrefsSoon();
+          S.read[cid] = Date.now();
+          pub('read/' + other + '/' + S.uid, { ts: S.read[cid] });
+          savePrefsSoon();
         }
+        saveCache();
         dirty = true;
       }
     }
@@ -486,6 +538,7 @@
     video: svg('<rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 10.5l5-3v9l-5-3z"/>'),
     check: svg('<path d="M5 12.5l4.2 4.2L19 7"/>'),
     star: svg('<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/>'),
+    gear: svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M4.6 4.6l1.9 1.9M17.5 17.5l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.6 19.4l1.9-1.9M17.5 6.5l1.9-1.9"/>'),
     verified: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.7l2.35 1.86 2.98.28 1.2 2.75 2.45 1.72-.62 2.93.88 2.86-2.16 2.07-.42 2.96-2.88.86-1.96 2.28-2.86-.98-2.96.36-1.58-2.54-2.66-1.36.22-2.96-1.2-2.74 1.94-2.3.28-2.98 2.9-.58z"/><path fill="#fff" d="M10.55 15.9l-3.1-3.1 1.45-1.45 1.65 1.66 4.35-4.36 1.45 1.45z"/></svg>'
   };
   // VIN GO logo: icon + wordmark (only)
@@ -673,6 +726,14 @@
     if (S.me && S.me.name) go(); else askName(go);
   }
 
+  function openComposerAs(type) {
+    var openC = function () {
+      S.sheet = { type: 'composer', ctype: type === 'showcase' ? 'showcase' : 'job' };
+      renderSheet();
+    };
+    if (S.me && S.me.name) openC(); else askName(openC);
+  }
+
   function publishPost(kind, text, budget, city) {
     var pid = postId();
     var p = {
@@ -696,7 +757,9 @@
     var doIt = function () {
       if (!S.me) S.me = newMe();
       if (!S.me.role) S.me.role = 'client';
-      publishPost(S.me.role === 'editor' ? 'showcase' : 'job', text, null, '');
+      var am = text.match(/(?:₹|rs\.?|रु\.?|रुपये?)\s*(\d{1,6})|(\d{1,6})\s*(?:₹|rs\.?|रु|रुपये)/i);
+      var amt = am ? Number(am[1] || am[2]) : null;
+      publishPost(S.me.role === 'editor' ? 'showcase' : 'job', text, amt, '');
       S.drafts.quick = '';
       savePrefs();
       toast(t('quick.posted'));
@@ -708,9 +771,10 @@
   function publishComposer() {
     var text = String(S.drafts.c_text || '').trim();
     if (!text) { toast(t('composer.needText')); return; }
-    var type = S.sheet && S.sheet.ctype === 'showcase' ? 'showcase' : 'job';
+    var type = (S.me && S.me.role === 'editor') ? 'showcase' : 'job';
     var budgetRaw = String(S.drafts.c_budget || '').replace(/[^\d]/g, '');
     var budget = budgetRaw ? Number(budgetRaw) : null;
+    if (type === 'job' && !budget) { toast(t('composer.needAmount')); return; }
     var city = String(S.drafts.c_city || '').trim();
     var doIt = function () {
       if (!S.me) S.me = newMe();
@@ -736,6 +800,40 @@
     scheduleRender();
   }
 
+  function addDone() {
+    if (!S.me) return;
+    var work = String(S.drafts.d_work || '').trim().slice(0, 120);
+    var amountRaw = String(S.drafts.d_amt || '').replace(/[^\d]/g, '');
+    var amount = amountRaw ? Number(amountRaw) : 0;
+    if (!work || !amount) { toast(t('profile.done.need')); return; }
+    S.me.done = S.me.done || [];
+    S.me.done.unshift({ id: mediaId(), work: work, amount: amount, ts: Date.now() });
+    if (S.me.done.length > 50) S.me.done = S.me.done.slice(0, 50);
+    S.drafts.d_work = ''; S.drafts.d_amt = '';
+    saveMyProfile();
+    toast(t('profile.done.added'));
+    scheduleRender();
+  }
+  function removeDone(id) {
+    if (!S.me) return;
+    S.me.done = (S.me.done || []).filter(function (d) { return d.id !== id; });
+    saveMyProfile();
+    scheduleRender();
+  }
+  function changeRole(role) {
+    role = role === 'editor' ? 'editor' : 'client';
+    if (!S.me) S.me = newMe();
+    if (S.me.role === role) { toast(t('settings.role.same')); return; }
+    var lock = roleLockInfo(S.roleChangedAt, Date.now());
+    if (lock.locked) { toast(t('settings.role.locked').replace('{date}', fmtDate(lock.nextAt)), 3400); return; }
+    S.me.role = role;
+    S.roleChangedAt = Date.now();
+    savePrefs();
+    if (S.me.name) saveProfileSilently();
+    toast(t('settings.role.changed'));
+    scheduleRender();
+  }
+
   function openChatWith(otherUid, prefill) {
     if (!otherUid || otherUid === S.uid) return;
     var go = function () {
@@ -757,7 +855,7 @@
     c.messages[mid] = m;
     S.read[cid] = Date.now();
     pub('dm/' + other + '/' + S.uid + '/' + mid, sanitizeOutMsg(m));
-    saveCacheSoon();
+    saveCache();
     savePrefsSoon();
     scheduleRender();
     return m;
@@ -939,25 +1037,37 @@
     if (!file) return;
     var cid = S.view && S.view.name === 'chat' ? S.view.cid : (S.chatBusyCid || '');
     if (!cid) return;
-    if (!/^video\//.test(file.type || '') && !/\.(mp4|webm|mov|3gp|mkv|m4v)$/i.test(file.name || '')) { toast(t('chat.videoBadType')); return; }
-    if (file.size > CFG.maxUploadMB * 1024 * 1024) { toast(t('chat.videoTooBig')); return; }
+    var isImg = /^image\//.test(file.type || '') || /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name || '');
+    var isVid = /^video\//.test(file.type || '') || /\.(mp4|webm|mov|3gp|mkv|m4v)$/i.test(file.name || '');
+    if (!isImg && !isVid) { toast(t('chat.videoBadType')); return; }
+    if (file.size > CFG.maxUploadMB * 1024 * 1024) { toast(isImg ? t('chat.photoTooBig') : t('chat.videoTooBig')); return; }
     if (S.chatBusyCid) return;
     S.chatBusyCid = cid;
+    S.chatBusyKind = isImg ? 'photo' : 'video';
     scheduleRender();
-    uploadVideoFile(file).then(function (url) {
-      S.chatBusyCid = '';
-      sendChatMessage(cid, '', { kind: 'video', url: url, title: String(file.name || '').slice(0, 60) });
-      toast(t('chat.videoSent') || t('chat.video'));
+    var isGif = /gif/i.test(file.type || '') || /\.gif$/i.test(file.name || '');
+    var uploaded;
+    if (isImg) {
+      uploaded = (isGif ? Promise.resolve(file) : resizeImage(file, 1280)).then(function (blob) {
+        return uploadCatbox(blob, isGif ? 'photo.gif' : 'photo.jpg');
+      });
+    } else {
+      uploaded = uploadVideoFile(file);
+    }
+    uploaded.then(function (url) {
+      S.chatBusyCid = ''; S.chatBusyKind = '';
+      sendChatMessage(cid, '', { kind: isImg ? 'image' : 'video', url: url, title: String(file.name || '').slice(0, 60) });
+      toast(isImg ? t('chat.photoSent') : t('chat.videoSent'));
     }).catch(function () {
       var lid = mediaId();
       idbPut(lid, file).then(function () {
-        S.chatBusyCid = '';
+        S.chatBusyCid = ''; S.chatBusyKind = '';
         LOCAL_URLS[lid] = URL.createObjectURL(file);
-        sendChatMessage(cid, '', { kind: 'video', localId: lid, title: String(file.name || '').slice(0, 60) });
-        toast(t('chat.videoLocal'), 4500);
+        sendChatMessage(cid, '', { kind: isImg ? 'image' : 'video', localId: lid, title: String(file.name || '').slice(0, 60) });
+        toast(isImg ? t('chat.photoLocal') : t('chat.videoLocal'), 4500);
       }).catch(function () {
-        S.chatBusyCid = '';
-        toast(t('chat.videoFailed'));
+        S.chatBusyCid = ''; S.chatBusyKind = '';
+        toast(isImg ? t('chat.photoFailed') : t('chat.videoFailed'));
         scheduleRender();
       });
     });
@@ -974,7 +1084,7 @@
     try { localStorage.removeItem(LS.prefs); localStorage.removeItem(LS.cache); localStorage.removeItem(LS.outbox); } catch (e) {}
     try { indexedDB.deleteDatabase('vingo_files_v1'); } catch (e) {}
     S.me = null; S.profiles = {}; S.posts = {}; S.chats = {}; S.read = {}; S.drafts = {}; S.outbox = [];
-    S.gateDone = false; S.dirty = false; S.avatarBusy = false; S.chatBusyCid = '';
+    S.gateDone = false; S.dirty = false; S.avatarBusy = false; S.chatBusyCid = ''; S.chatBusyKind = ''; S.roleChangedAt = 0;
     S.uid = newUid();
     S.sheet = null; renderSheet();
     savePrefs();
@@ -1032,6 +1142,7 @@
     return '<header class="top">' +
       '<a class="brand" href="#/" aria-label="VIN GO">' + BRAND_HTML + '</a>' +
       '<div class="topr">' +
+      '<a class="icb topgear" href="#/settings" aria-label="' + esc(t('settings.title')) + '">' + ICON.gear + '</a>' +
       '<button class="topadd" data-act="openComposer" aria-label="' + esc(t('composer.title')) + '">' + ICON.plus + '</button>' +
       '<button class="pill" data-act="langCycle" aria-label="language">' + esc(langPill()) + '</button>' +
       statusPill() +
@@ -1074,8 +1185,9 @@
       '<span class="kind ' + (p.kind === 'showcase' ? 'showcase' : 'job') + '">' + esc(kindTag) + '</span>' +
       '</div>' +
       '<p class="ptext">' + esc(p.text) + '</p>' +
+      (p.budget ? '<div class="pamount"><b>₹' + esc(String(p.budget)) + '</b><span>' + esc(t('post.pay')) + '</span></div>' : '') +
       '<div class="pfoot">' +
-      (p.budget ? '<span class="bud">₹' + esc(String(p.budget)) + '</span>' : '') + skills +
+      skills +
       '<div class="pact">' + acts + '</div>' +
       '</div></article>';
   }
@@ -1102,7 +1214,6 @@
     var h = '<section class="hello">' +
       '<a class="helloa" href="#/profile">' + avHtml(S.uid, me.name || '?', 'md') + '</a>' +
       '<div class="hellot"><small>' + esc(t('home.hello')) + '</small><b>' + esc(me.name || t('home.you')) + tickHtml(myTick()) + '</b></div>' +
-      '<span class="rolepill ' + (role === 'editor' ? 'ed' : 'cl') + '">' + esc(role === 'editor' ? t('role.badge.editor') : t('role.badge.client')) + '</span>' +
       '</section>';
 
     h += '<section class="hero">' +
@@ -1114,25 +1225,52 @@
       '<div class="statc"><b>' + chatCount + '</b><span>' + esc(t('home.chats')) + '</span></div>' +
       '</div></div></section>';
 
-    h += '<div class="roles">' +
-      '<button class="rolecard c' + (role === 'client' ? ' on' : '') + '" data-act="role" data-role="client">' +
-      '<span class="ricon">' + ICON.film + '</span>' +
-      '<b>' + esc(t('role.client.title')) + '</b><em>I need an editor</em><small>' + esc(t('role.client.desc')) + '</small>' +
-      (role === 'client' ? '<span class="chk">' + ICON.check + '</span>' : '') +
-      '<span class="go">' + ICON.arrow + '</span></button>' +
-      '<button class="rolecard e' + (role === 'editor' ? ' on' : '') + '" data-act="role" data-role="editor">' +
-      '<span class="ricon">' + ICON.scissors + '</span>' +
-      '<b>' + esc(t('role.editor.title')) + '</b><em>I am an editor</em><small>' + esc(t('role.editor.desc')) + '</small>' +
-      (role === 'editor' ? '<span class="chk">' + ICON.check + '</span>' : '') +
-      '<span class="go">' + ICON.arrow + '</span></button>' +
-      '</div>';
-
     h += '<form class="quick" data-form="quick">' +
       avHtml(S.uid, me.name || '?', 'sm') +
       '<input id="quickInput" data-draft="quick" placeholder="' + esc(t('quick.placeholder')) + '" maxlength="200" autocomplete="off" value="' + esc(S.drafts.quick || '') + '">' +
       '<button class="round" type="submit" aria-label="' + esc(t('quick.send')) + '">' + ICON.plus + '</button>' +
       '</form>';
     h += '<div id="feed">' + renderFeed() + '</div>';
+    h += renderCreatorWork();
+    return h;
+  }
+
+  function creatorWorkItems() {
+    var all = allProfiles();
+    var out = [];
+    Object.keys(all).forEach(function (uid) {
+      var p = all[uid];
+      if (!p || p.role !== 'editor' || !p.name) return;
+      (p.media || []).forEach(function (m) {
+        if (!m) return;
+        var okKind = m.kind === 'video' || m.kind === 'image';
+        if (okKind && m.url && isHttpsUrl(m.url)) out.push({ uid: uid, name: p.name, vk: verifiedKind(p), m: m, ts: (p.updatedAt || 0) });
+        else if (okKind && uid === S.uid && m.localId) out.push({ uid: uid, name: p.name, vk: verifiedKind(p), m: m, ts: (p.updatedAt || 0) });
+        else if (m.kind === 'yt' && m.thumb && isHttpsUrl(m.thumb)) out.push({ uid: uid, name: p.name, vk: verifiedKind(p), m: m, ts: (p.updatedAt || 0) });
+      });
+    });
+    out.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    return out.slice(0, 12);
+  }
+  function renderCreatorWork() {
+    var items = creatorWorkItems();
+    if (!items.length) return '';
+    var h = '<div class="sect"><b>' + esc(t('home.work')) + '</b><span>' + items.length + '</span></div>' +
+      '<p class="hint workhint">' + esc(t('home.work.sub')) + '</p><div class="workgrid">';
+    items.forEach(function (it, n) {
+      var key = 'w' + n + '_' + (it.m.id || 'x');
+      MEDIA_INDEX[key] = it.m;
+      var title = it.m.title || (it.m.kind === 'video' ? t('media.video') : t('chat.photo'));
+      var isYt = it.m.kind === 'yt' && it.m.thumb;
+      h += '<div class="witem">' +
+        '<button class="wthumb" data-act="mediaOpen" data-id="' + esc(key) + '"' + (isYt ? '' : ' data-mid="' + esc(key) + '"') + ' aria-label="' + esc(title) + '">' +
+        (isYt ? '<img src="' + esc(it.m.thumb) + '" loading="lazy" alt="">' : '<span class="ph-holder"></span>') +
+        (it.m.kind === 'video' || isYt ? '<span class="playbadge">' + ICON.play + '</span>' : '') +
+        '</button>' +
+        '<a class="wmeta" href="#/u/' + encodeURIComponent(it.uid) + '"><b>' + esc(it.name) + tickHtml(it.vk) + '</b><span>' + esc(title) + '</span></a>' +
+        '</div>';
+    });
+    h += '</div>';
     return h;
   }
 
@@ -1176,7 +1314,8 @@
     return tmax;
   }
   function msgPreview(last) {
-    if (last.media && last.media.kind === 'video') return t('chat.video');
+    if (last.media && last.media.kind === 'video') return last.media.title || t('chat.video');
+    if (last.media && last.media.kind === 'image') return last.media.title || t('chat.photo');
     return last.text || '';
   }
 
@@ -1198,7 +1337,7 @@
       var msgs = Object.keys(c.messages).map(function (m) { return c.messages[m]; }).sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
       var last = msgs[msgs.length - 1];
       var un = unreadFor(cid);
-      var mediaIcon = last.media && last.media.kind === 'video' ? ICON.video : '';
+      var mediaIcon = last.media && last.media.kind === 'video' ? ICON.video : (last.media && last.media.kind === 'image' ? ICON.camera : '');
       var preview = (last.from === S.uid ? t('chat.me') + ': ' : '') + msgPreview(last);
       h += '<a class="crow" href="#/chat/' + encodeURIComponent(cid) + '">' +
         avHtml(other, name, '') +
@@ -1210,23 +1349,33 @@
     return h;
   }
 
-  function msgBubble(m) {
+  function ticksHtml(m, mine, c) {
+    if (!mine) return '';
+    var read = c && (c.peerRead || 0) >= (m.ts || 0);
+    return '<span class="tk' + (read ? ' rd' : '') + '" title="' + esc(read ? t('chat.tickRead') : t('chat.tickSent')) + '">' + (read ? '\u2713\u2713' : '\u2713') + '</span>';
+  }
+  function msgBubble(m, c) {
     var mine = m.from === S.uid;
+    var meta = '<span class="mm"><time>' + esc(fmtClock(m.ts)) + '</time>' + ticksHtml(m, mine, c) + '</span>';
     var inner;
-    if (m.media && m.media.kind === 'video') {
+    if (m.media && (m.media.kind === 'video' || m.media.kind === 'image')) {
       var media;
-      if (m.media.url && isHttpsUrl(m.media.url)) {
+      if (m.media.kind === 'image') {
+        if (m.media.url && isHttpsUrl(m.media.url)) media = '<img class="cbimg" src="' + esc(m.media.url) + '" loading="lazy" alt="">';
+        else if (m.media.localId) media = '<img class="cbimg" data-cvlocal="' + esc(m.media.localId) + '" alt="">';
+        else media = '<div class="cbvidph">' + ICON.camera + '<span>' + esc(t('chat.photoOtherLocal')) + '</span></div>';
+      } else if (m.media.url && isHttpsUrl(m.media.url)) {
         media = '<video class="cbvid" controls playsinline webkit-playsinline preload="metadata" src="' + esc(m.media.url) + '"></video>';
       } else if (m.media.localId) {
         media = '<video class="cbvid" data-cvlocal="' + esc(m.media.localId) + '" controls playsinline webkit-playsinline preload="metadata"></video>';
       } else {
         media = '<div class="cbvidph">' + ICON.video + '<span>' + esc(t('chat.videoOtherLocal')) + '</span></div>';
       }
-      inner = '<div class="bub media">' + media + '</div>';
+      inner = '<div class="bub media">' + media + meta + '</div>';
     } else {
-      inner = '<div class="bub">' + esc(m.text) + '</div>';
+      inner = '<div class="bub"><span class="btx">' + esc(m.text) + '</span>' + meta + '</div>';
     }
-    return '<div class="msg ' + (mine ? 'me' : 'them') + '">' + inner + '<span class="mt">' + esc(fmtMsgTime(m.ts)) + '</span></div>';
+    return '<div class="msg ' + (mine ? 'me' : 'them') + '">' + inner + '</div>';
   }
 
   function renderChatRoom(cid) {
@@ -1248,8 +1397,18 @@
         '<button class="qchip" data-act="chatTpl" data-text="' + esc(tpl) + '">' + esc(tpl) + '</button>' +
         '</div></div>';
     } else {
-      body = msgs.map(msgBubble).join('');
-      if (busy) body += '<div class="msg me"><div class="bub media pending"><span class="spin"></span>' + esc(t('chat.videoUploading')) + '</div></div>';
+      var lastDay = '';
+      body = msgs.map(function (m) {
+        var out = '';
+        var dk = dayKey(m.ts);
+        if (dk !== lastDay) { lastDay = dk; out += '<div class="daysep"><span>' + esc(dayLabel(m.ts)) + '</span></div>'; }
+        out += msgBubble(m, c);
+        return out;
+      }).join('');
+      if (busy) {
+        var bl = S.chatBusyKind === 'photo' ? t('chat.photoUploading') : t('chat.videoUploading');
+        body += '<div class="msg me"><div class="bub media pending"><span class="spin"></span>' + esc(bl) + '</div></div>';
+      }
     }
     return '<div class="chatroom">' +
       '<header class="chathead">' +
@@ -1260,7 +1419,7 @@
       '</header>' +
       '<div class="msgs" id="chatMsgs">' + body + '</div>' +
       '<form class="chatbar" data-form="chat" data-cid="' + esc(cid) + '">' +
-      '<button type="button" class="attachb" data-act="chatVideo" aria-label="' + esc(t('chat.videoSend')) + '"' + (busy ? ' disabled' : '') + '>' + ICON.video + '</button>' +
+      '<button type="button" class="attachb" data-act="chatVideo" aria-label="' + esc(t('chat.sendMedia')) + '"' + (busy ? ' disabled' : '') + '>' + ICON.camera + '</button>' +
       '<input id="chatInputEl" data-draft="chatInput" placeholder="' + esc(t('chat.input')) + '" maxlength="1000" autocomplete="off" value="' + esc(S.drafts.chatInput || '') + '">' +
       '<button class="sendb" type="submit" aria-label="' + esc(t('chat.send')) + '">' + ICON.send + '</button>' +
       '</form></div>';
@@ -1357,6 +1516,56 @@
       }).join('') + '</div></div>';
   }
 
+  function doneSection(p, editable) {
+    var list = (p.done || []).slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    var total = list.reduce(function (s, d) { return s + (Number(d.amount) || 0); }, 0);
+    var h = '<div class="card donesec"><h3>' + esc(t('profile.done')) +
+      (total ? '<span class="dtotal">' + esc(t('profile.done.total')) + ' ₹' + total + '</span>' : '') + '</h3>';
+    if (!list.length && !editable) return '';
+    if (!list.length) h += '<p class="hint">' + esc(t('profile.done.empty')) + '</p>';
+    else {
+      h += '<div class="donelist">' + list.map(function (d) {
+        return '<div class="doneitem">' +
+          '<div class="dinfo"><b>' + esc(t('profile.done.status').replace('{n}', String(d.amount || 0))) + '</b>' +
+          '<span>' + esc(d.work) + '</span><small>' + esc(fmtMsgTime(d.ts)) + '</small></div>' +
+          (editable ? '<button class="icb" data-act="doneDel" data-id="' + esc(d.id) + '" aria-label="' + esc(t('post.delete')) + '">' + ICON.x + '</button>' : '') +
+          '</div>';
+      }).join('') + '</div>';
+    }
+    if (editable) {
+      h += '<form class="doneadd" data-form="done">' +
+        '<input id="d_work" class="inp" data-draft="d_work" maxlength="120" placeholder="' + esc(t('profile.done.workPh')) + '" value="' + esc(S.drafts.d_work || '') + '" autocomplete="off">' +
+        '<div class="row2"><input id="d_amt" class="inp" data-draft="d_amt" inputmode="numeric" maxlength="7" placeholder="' + esc(t('profile.done.amount')) + '" value="' + esc(S.drafts.d_amt || '') + '">' +
+        '<button class="btn grad sm" type="submit">' + esc(t('profile.done.add')) + '</button></div>' +
+        '</form>';
+    }
+    return h + '</div>';
+  }
+
+  function renderSettings() {
+    var me = S.me || {};
+    var role = me.role === 'editor' ? 'editor' : 'client';
+    var lock = roleLockInfo(S.roleChangedAt, Date.now());
+    var h = '<div class="pagehead"><h2>' + esc(t('settings.title')) + '</h2></div>';
+    h += '<div class="card">' +
+      '<h3>' + esc(t('settings.role')) + '</h3>' +
+      '<div class="currole"><span class="rolepill ' + (role === 'editor' ? 'ed' : 'cl') + '">' + esc(role === 'editor' ? t('role.badge.editor') : t('role.badge.client')) + '</span></div>' +
+      '<div class="seg rolesseg">' +
+      '<button type="button" class="' + (role === 'client' ? 'on' : '') + '" data-act="changeRole" data-role="client"' + (lock.locked ? ' disabled' : '') + '>' + esc(t('role.badge.client')) + '</button>' +
+      '<button type="button" class="' + (role === 'editor' ? 'on' : '') + '" data-act="changeRole" data-role="editor"' + (lock.locked ? ' disabled' : '') + '>' + esc(t('role.badge.editor')) + '</button>' +
+      '</div>' +
+      (lock.locked ? '<p class="locknote">' + esc(t('settings.role.locked').replace('{date}', fmtDate(lock.nextAt))) + '</p>' : '') +
+      '<p class="hint">' + esc(t('settings.role.note')) + '</p>' +
+      '</div>';
+    h += '<div class="card">' +
+      '<div class="setrow"><div><b>' + esc(t('settings.lang')) + '</b></div><button class="pill" data-act="langCycle">' + esc(langPill()) + '</button></div>' +
+      '<div class="setrow"><div><b>' + esc(t('settings.id')) + '</b><small>' + esc(S.uid) + '</small></div><button class="pill" data-act="copyId">' + esc(t('settings.copy')) + '</button></div>' +
+      '<div class="setrow"><div><b>' + esc(t('about.btn')) + '</b></div><button class="pill" data-act="openAbout">' + ICON.info + '</button></div>' +
+      '<div class="setrow"><div><b>' + esc(t('settings.clear')) + '</b></div><button class="pill" data-act="clearLocal">' + ICON.trash + '</button></div>' +
+      '</div>';
+    return h;
+  }
+
   function renderMyProfile() {
     var me = S.me;
     if (!me || !me.name) {
@@ -1376,17 +1585,13 @@
       '</button>' +
       '<div class="meinfo"><b>' + esc(me.name) + tickHtml(vk, true) + '</b>' +
       '<small>' + esc(S.avatarBusy ? t('profile.photo.uploading') : (me.avatar || me.localAvatar ? t('profile.photo.change') : t('profile.photo.add'))) + '</small>' +
-      '<span class="rolepill ' + (isEd ? 'ed' : 'cl') + '">' + esc(isEd ? t('role.badge.editor') : t('role.badge.client')) + '</span></div>' +
+      '<span class="rolepill ' + (isEd ? 'ed' : 'cl') + '">' + esc(isEd ? t('role.badge.editor') : t('role.badge.client')) + '</span>' +
+      '<a class="rolelinks" href="#/settings">' + esc(t('profile.role.change')) + '</a></div>' +
       '</div>';
     h += '<div class="field"><label>' + esc(t('profile.name')) + '</label>' +
       '<input id="p_name" class="inp" data-field="name" maxlength="40" placeholder="' + esc(t('profile.name.ph')) + '" value="' + esc(me.name || '') + '"></div>' +
       '<div class="field"><label>' + esc(t('profile.city')) + '</label>' +
-      '<input id="p_city" class="inp" data-field="city" maxlength="40" placeholder="' + esc(t('profile.city.ph')) + '" value="' + esc(me.city || '') + '"></div>' +
-      '<div class="field"><label>' + esc(t('profile.role')) + '</label>' +
-      '<div class="seg">' +
-      '<button type="button" class="' + (!isEd ? 'on' : '') + '" data-act="setRole" data-role="client">' + esc(t('role.badge.client')) + '</button>' +
-      '<button type="button" class="' + (isEd ? 'on' : '') + '" data-act="setRole" data-role="editor">' + esc(t('role.badge.editor')) + '</button>' +
-      '</div></div>';
+      '<input id="p_city" class="inp" data-field="city" maxlength="40" placeholder="' + esc(t('profile.city.ph')) + '" value="' + esc(me.city || '') + '"></div>';
     if (isEd) {
       h += skillsField();
       h += '<div class="field"><label>' + esc(t('profile.rate')) + '</label><div class="row2">' +
@@ -1399,6 +1604,7 @@
       h += '<div class="field"><label>' + esc(t('profile.bio')) + '</label>' +
         '<textarea id="p_bio" class="inp" data-field="bio" maxlength="300" placeholder="' + esc(t('profile.bio.ph')) + '">' + esc(me.bio || '') + '</textarea></div>';
       h += portfolioField();
+      h += doneSection(me, true);
     }
     h += '<button class="btn grad block savebtn" data-act="saveProfile">' + ICON.check + ' ' + esc(t('profile.save')) + '</button>';
     h += '</div>';
@@ -1407,12 +1613,6 @@
     var mine = getPostsSorted().filter(function (p) { return p.uid === S.uid; });
     h += '<div class="sect"><b>' + esc(t('profile.myPosts')) + '</b><span>' + mine.length + '</span></div>';
     h += mine.length ? mine.map(postCard).join('') : emptyBox(ICON.edit, t('profile.noPosts'), '');
-    h += '<div class="card" style="margin-top:16px">' +
-      '<div class="setrow"><div><b>' + esc(t('settings.lang')) + '</b></div><button class="pill" data-act="langCycle">' + esc(langPill()) + '</button></div>' +
-      '<div class="setrow"><div><b>' + esc(t('settings.id')) + '</b><small>' + esc(S.uid) + '</small></div><button class="pill" data-act="copyId">' + esc(t('settings.copy')) + '</button></div>' +
-      '<div class="setrow"><div><b>' + esc(t('about.btn')) + '</b></div><button class="pill" data-act="openAbout">' + ICON.info + '</button></div>' +
-      '<div class="setrow"><div><b>' + esc(t('settings.clear')) + '</b></div><button class="pill" data-act="clearLocal">' + ICON.trash + '</button></div>' +
-      '</div>';
     return h;
   }
 
@@ -1441,6 +1641,7 @@
     if (isEd || (p.media && p.media.length)) {
       h += '<div class="card"><h3>' + esc(t('profile.portfolio')) + '</h3>' + mediaHtml(p.media || [], mine) + '</div>';
     }
+    if (isEd && p.done && p.done.length) h += doneSection(p, false);
     if (!mine) {
       h += '<button class="btn grad block" style="margin-bottom:14px" data-act="chatWith" data-uid="' + esc(uid) + '">' + ICON.chat + ' ' + esc(t('profile.chatbtn')) + '</button>';
     } else {
@@ -1459,6 +1660,7 @@
     if (v.name === 'explore') return renderExplore();
     if (v.name === 'chats') return renderChats();
     if (v.name === 'profile') return renderMyProfile();
+    if (v.name === 'settings') return renderSettings();
     if (v.name === 'user') return renderUserProfile(v.uid);
     return renderHome();
   }
@@ -1474,7 +1676,7 @@
       '<a href="#/chats" class="' + (v === 'chats' || v === 'chat' ? 'on' : '') + '">' + ICON.chat + '<span>' + esc(t('nav.chat')) + '</span>' + (un ? '<span class="nb">' + un + '</span>' : '') + '</a>' +
       '<a class="fab" href="#/" data-act="openComposer" aria-label="' + esc(t('nav.post')) + '">' + ICON.plus + '<span class="fablab">' + esc(t('nav.post')) + '</span></a>' +
       item('#/explore', ICON.explore, t('nav.explore'), v === 'explore' || v === 'user') +
-      item('#/profile', ICON.user, t('nav.profile'), v === 'profile') +
+      item('#/profile', ICON.user, t('nav.profile'), v === 'profile' || v === 'settings') +
       '</nav>';
   }
 
@@ -1509,8 +1711,11 @@
 
     if (v.name === 'chat') {
       var msgsEl = document.getElementById('chatMsgs');
-      if (msgsEl && wasInApp) msgsEl.scrollTop = msgsEl.scrollHeight;
-    }
+      var cc = S.chats[v.cid];
+      var sig = v.cid + ':' + Object.keys((cc && cc.messages) || {}).length + ':' + (S.chatBusyCid ? '1' : '0');
+      if (msgsEl && (wasInApp || S._chatSig !== sig)) msgsEl.scrollTop = msgsEl.scrollHeight;
+      S._chatSig = sig;
+    } else S._chatSig = null;
     if (keepId && wasInApp) {
       var n = document.getElementById(keepId);
       if (n) {
@@ -1544,6 +1749,12 @@
         }
         if (m.localId) {
           var fill = function (u) {
+            if (m.kind === 'image') {
+              var im3 = document.createElement('img');
+              im3.src = u; im3.loading = 'lazy'; im3.alt = '';
+              holder.replaceWith(im3);
+              return;
+            }
             var vd3 = document.createElement('video');
             vd3.src = u; vd3.muted = true; vd3.playsInline = true; vd3.preload = 'metadata';
             vd3.setAttribute('muted', ''); vd3.setAttribute('playsinline', '');
@@ -1581,12 +1792,10 @@
         '<div class="actions"><button type="button" class="btn ghost" data-act="sheetClose">' + esc(t('sheet.cancel')) + '</button>' +
         '<button type="submit" class="btn grad">' + esc(t('sheet.name.continue')) + '</button></div></form>';
     } else if (s.type === 'composer') {
-      var ct = s.ctype === 'showcase' ? 'showcase' : 'job';
+      var isCreator = S.me && S.me.role === 'editor';
+      var ct = isCreator ? 'showcase' : 'job';
       inner = '<h2>' + esc(t('composer.title')) + '</h2>' +
-        '<div class="seg" style="margin-top:10px">' +
-        '<button type="button" class="' + (ct === 'job' ? 'on' : '') + '" data-act="composerType" data-type="job">' + esc(t('composer.tab.job')) + '</button>' +
-        '<button type="button" class="' + (ct === 'showcase' ? 'on' : '') + '" data-act="composerType" data-type="showcase">' + esc(t('composer.tab.showcase')) + '</button>' +
-        '</div>' +
+        '<p class="sub" style="margin-top:6px"><span class="kind ' + (ct === 'showcase' ? 'showcase' : 'job') + '">' + esc(ct === 'job' ? t('composer.tab.job') : t('composer.tab.showcase')) + '</span></p>' +
         '<form data-form="composer">' +
         '<textarea id="c_text" class="inp" data-draft="c_text" maxlength="400" placeholder="' + esc(ct === 'job' ? t('composer.text.job.ph') : t('composer.text.showcase.ph')) + '">' + esc(S.drafts.c_text || '') + '</textarea>' +
         '<div class="row2" style="margin-top:10px">' +
@@ -1598,7 +1807,7 @@
         '<button type="submit" class="btn grad">' + esc(t('composer.publish')) + '</button></div></form>';
     } else if (s.type === 'about') {
       inner = '<h2>' + esc(t('about.btn')) + '</h2><div class="sub"></div><div class="about-body">' +
-        ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map(function (k) { return '<p>' + esc(t('about.' + k)) + '</p>'; }).join('') +
+        ['b1', 'b2', 'pay', 'b3', 'b4', 'b5', 'b6'].map(function (k) { return '<p>' + esc(t('about.' + k)) + '</p>'; }).join('') +
         '</div><div class="actions"><button type="button" class="btn grad" data-act="sheetClose">' + esc(t('about.close')) + '</button></div>';
     } else if (s.type === 'confirm') {
       inner = '<h2>' + esc(s.title || '') + '</h2>' + (s.text ? '<p class="sub">' + esc(s.text) + '</p>' : '') +
@@ -1657,13 +1866,13 @@
     if (path.indexOf('/explore') === 0) v = { name: 'explore' };
     else if (path.indexOf('/chats') === 0) v = { name: 'chats' };
     else if (path.indexOf('/profile') === 0) v = { name: 'profile' };
+    else if (path.indexOf('/settings') === 0) v = { name: 'settings' };
     else if (path.indexOf('/chat/') === 0) v = { name: 'chat', cid: decodeURIComponent(path.slice(6)) };
     else if (path.indexOf('/u/') === 0) v = { name: 'user', uid: decodeURIComponent(path.slice(3)) };
     S.view = v;
     if (v.name === 'chat') {
       ensureChatFromCid(v.cid);
-      S.read[v.cid] = Date.now();
-      savePrefsSoon();
+      markRead(v.cid);
     }
     try { window.scrollTo(0, 0); } catch (e) {}
     render();
@@ -1683,16 +1892,9 @@
     if (act === 'gateRole') {
       e.preventDefault();
       chooseGateRole(el.getAttribute('data-role'));
-    } else if (act === 'role') {
-      e.preventDefault();
-      onRole(el.getAttribute('data-role'));
     } else if (act === 'openComposer') {
       e.preventDefault();
-      var openC = function () {
-        S.sheet = { type: 'composer', ctype: (S.me && S.me.role === 'editor') ? 'showcase' : 'job' };
-        renderSheet();
-      };
-      if (S.me && S.me.name) openC(); else askName(openC);
+      openComposerAs((S.me && S.me.role === 'editor') ? 'showcase' : 'job');
     } else if (act === 'sheetClose') {
       S.sheet = null; renderSheet();
     } else if (act === 'confirmYes') {
@@ -1721,13 +1923,10 @@
       render();
     } else if (act === 'startProfile') {
       askName(function () { scheduleRender(); });
-    } else if (act === 'setRole') {
-      if (!S.me) S.me = newMe();
-      S.me.role = el.getAttribute('data-role');
-      S.dirty = true;
-      savePrefs();
-      updateSaveChip();
-      scheduleRender();
+    } else if (act === 'changeRole') {
+      changeRole(el.getAttribute('data-role'));
+    } else if (act === 'doneDel') {
+      removeDone(el.getAttribute('data-id'));
     } else if (act === 'skillToggle') {
       if (!S.me) S.me = newMe();
       var sk = el.getAttribute('data-skill');
@@ -1797,6 +1996,7 @@
     var f = form.dataset.form;
     if (f === 'quick') { quickPost(); }
     else if (f === 'name') { submitName(); }
+    else if (f === 'done') { addDone(); }
     else if (f === 'composer') { publishComposer(); }
     else if (f === 'chat') {
       var cid = form.dataset.cid || (S.view && S.view.cid);
@@ -1841,6 +2041,7 @@
     S.gateDone = prefs.gateDone === true;
     S.read = prefs.read || {};
     S.brokerIdx = (typeof prefs.brokerIdx === 'number') ? prefs.brokerIdx : 0;
+    S.roleChangedAt = Number(prefs.roleChangedAt) || 0;
     if (S.me && !S.me.uid) S.me.uid = S.uid;
     if (S.me && !Array.isArray(S.me.media)) S.me.media = [];
     var cache = lsGet(LS.cache, {}) || {};
@@ -1890,6 +2091,7 @@
       chatIdFor: chatIdFor, parseLink: parseLink, publicMedia: publicMedia, sanitizeProfile: sanitizeProfile,
       esc: esc, hueOf: hueOf, fmtDurMin: fmtDurMin, hostOf: hostOf, ytIdOf: ytIdOf, initialOf: initialOf,
       verifiedKind: verifiedKind, sanitizeOutMsg: sanitizeOutMsg, isHttpsUrl: isHttpsUrl,
+      roleLockInfo: roleLockInfo, fmtDate: fmtDate, dayKey: dayKey,
       STR: STR, SKILLS: SKILLS, CFG: CFG
     };
   }
