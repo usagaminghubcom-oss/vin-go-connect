@@ -1,5 +1,6 @@
 /* VIN GO v3 loader: loads v3 strings + app (gzip, split as base64 text) and runs them. Falls back to old app.js on any failure. */
 (function () {
+  var APP_PARTS = ['app-v3.b64.1', 'app-v3.b64.2', 'app-v3.b64.3', 'app-v3.b64.4', 'app-v3.b64.5', 'app-v3.b64.6', 'app-v3.b64.7', 'app-v3.b64.8', 'app-v3.b64.9', 'app-v3.b64.10', 'app-v3.b64.11', 'app-v3.b64.12'];
   function b64bytes(t) {
     var bin = atob(t.replace(/\s+/g, ''));
     var a = new Uint8Array(bin.length);
@@ -23,7 +24,7 @@
   }
   get('i18n-v3.b64').then(gunzip).then(function (txt) {
     (0, eval)(txt);
-    return Promise.all([get('app-v3.b64.1'), get('app-v3.b64.2'), get('app-v3.b64.3')]);
+    return Promise.all(APP_PARTS.map(get));
   }).then(function (parts) {
     return gunzip(parts.join(''));
   }).then(function (appTxt) {

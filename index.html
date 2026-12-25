@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05050d">
 <title>VIN GO</title>
-<meta name="description" content="VIN GO — व्हिडिओ एडिटर आणि क्लायंट एकाच ठिकाणी. काम पोस्ट करा, एडिटरशी थेट चॅट करा — मराठी, हिंदी, English.">
+<meta name="description" content="VIN GO &#8212; &#2357;&#2381;&#2361;&#2367;&#2337;&#2367;&#2323; &#2325;&#2381;&#2352;&#2367;&#2319;&#2335;&#2352; &#2310;&#2339;&#2367; &#2325;&#2381;&#2354;&#2366;&#2351;&#2306;&#2335; &#2319;&#2325;&#2366;&#2330; &#2336;&#2367;&#2325;&#2366;&#2339;&#2368;. &#2325;&#2366;&#2350; &#2346;&#2379;&#2360;&#2381;&#2335; &#2325;&#2352;&#2366;, &#2325;&#2381;&#2352;&#2367;&#2319;&#2335;&#2352;&#2358;&#2368; &#2341;&#2375;&#2335; &#2330;&#2373;&#2335; &#2325;&#2352;&#2366; &#8212; &#2350;&#2352;&#2366;&#2336;&#2368;, &#2361;&#2367;&#2306;&#2342;&#2368;, English.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,14 +16,14 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="VIN GO">
 <meta property="og:title" content="VIN GO">
-<meta property="og:description" content="एडिटर आणि क्लायंट एकाच ठिकाणी. काम पोस्ट करा, एडिटरशी थेट चॅट करा.">
+<meta property="og:description" content="&#2325;&#2381;&#2352;&#2367;&#2319;&#2335;&#2352; &#2310;&#2339;&#2367; &#2325;&#2381;&#2354;&#2366;&#2351;&#2306;&#2335; &#2319;&#2325;&#2366;&#2330; &#2336;&#2367;&#2325;&#2366;&#2339;&#2368;. &#2325;&#2366;&#2350; &#2346;&#2379;&#2360;&#2381;&#2335; &#2325;&#2352;&#2366;, &#2325;&#2381;&#2352;&#2367;&#2319;&#2335;&#2352;&#2358;&#2368; &#2341;&#2375;&#2335; &#2330;&#2373;&#2335; &#2325;&#2352;&#2366;.">
 <meta property="og:url" content="https://usagaminghubcom-oss.github.io/vin-go-connect/">
 <meta property="og:image" content="https://usagaminghubcom-oss.github.io/vin-go-connect/og-cover.jpg">
 <meta property="og:image:width" content="480">
 <meta property="og:image:height" content="252">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="VIN GO">
-<meta name="twitter:description" content="एडिटर आणि क्लायंट एकाच ठिकाणी. काम पोस्ट करा, एडिटरशी थेट चॅट करा.">
+<meta name="twitter:description" content="&#2325;&#2381;&#2352;&#2367;&#2319;&#2335;&#2352; &#2310;&#2339;&#2367; &#2325;&#2381;&#2354;&#2366;&#2351;&#2306;&#2335; &#2319;&#2325;&#2366;&#2330; &#2336;&#2367;&#2325;&#2366;&#2339;&#2368;. &#2325;&#2366;&#2350; &#2346;&#2379;&#2360;&#2381;&#2335; &#2325;&#2352;&#2366;, &#2325;&#2381;&#2352;&#2367;&#2319;&#2335;&#2352;&#2358;&#2368; &#2341;&#2375;&#2335; &#2330;&#2373;&#2335; &#2325;&#2352;&#2366;.">
 <meta name="twitter:image" content="https://usagaminghubcom-oss.github.io/vin-go-connect/og-cover.jpg">
 
 <link rel="manifest" href="manifest.webmanifest">
@@ -32,6 +32,7 @@
 <link rel="icon" type="image/webp" sizes="192x192" href="icons/icon-192.webp">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="v3.css">
 </head>
 <body>
 <!-- shared svg gradients -->
@@ -51,10 +52,10 @@
 <div id="toastRoot" aria-live="polite"></div>
 <input type="file" id="fileInput" accept="video/*,image/*" hidden>
 <input type="file" id="avatarInput" accept="image/*" hidden>
-<input type="file" id="chatFileInput" accept="video/*" hidden>
-<noscript><p style="color:#fff;padding:24px">JavaScript चालू करा. / Please enable JavaScript.</p></noscript>
+<input type="file" id="chatFileInput" accept="image/*,video/*" hidden>
+<noscript><p style="color:#fff;padding:24px">JavaScript &#2330;&#2366;&#2354;&#2370; &#2325;&#2352;&#2366;. / Please enable JavaScript.</p></noscript>
 <script src="i18n.js"></script>
 <script src="mqtt-lite.js"></script>
-<script src="app.js"></script>
+<script src="boot.js"></script>
 </body>
 </html>

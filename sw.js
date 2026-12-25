@@ -1,7 +1,7 @@
 /* VIN GO service worker - app shell works offline after first visit. Network-first so updates land at once. */
-var CACHE = 'vingo-shell-v6';
+var CACHE = 'vingo-shell-v8';
 var ASSETS = [
-  './', './index.html', './styles.css', './v3.css', './i18n.js', './mqtt-lite.js', './boot.js', './app-v3.b64.1', './app-v3.b64.2', './app-v3.b64.3', './i18n-v3.b64', './app.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './v3.css', './i18n.js', './mqtt-lite.js', './boot.js', './app-v3.b64.1', './app-v3.b64.2', './app-v3.b64.3', './app-v3.b64.4', './app-v3.b64.5', './app-v3.b64.6', './app-v3.b64.7', './app-v3.b64.8', './app-v3.b64.9', './app-v3.b64.10', './app-v3.b64.11', './app-v3.b64.12', './i18n-v3.b64', './app.js', './manifest.webmanifest',
   './icons/icon-192.webp', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './icons/wordmark.png', './icons/favicon-32.png', './og-cover.jpg'
 ];
