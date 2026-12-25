@@ -1,6 +1,0 @@
-<!doctype html><html><body style="background:#000;color:#fff"><div id="o">start</div><script>
-var o=document.getElementById('o');
-var s='DS:'+(typeof DecompressionStream)+' bs:'+(typeof (Blob.prototype.stream))+' R:'+(typeof Response)+' fetch:'+(typeof fetch);
-o.textContent=s;
-Promise.all(['app-v3.b64.11','app-v3.b64.12','i18n-v3.b64'].map(function(u){return fetch(u).then(function(r){return r.text();}).then(function(t){return u+':'+t.length;}).catch(function(e){return u+':ERR '+e;});})).then(function(a){o.textContent=s+' | '+a.join(' | ');});
-</script></body></html>
